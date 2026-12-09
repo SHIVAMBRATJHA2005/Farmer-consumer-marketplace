@@ -1,0 +1,63 @@
+services:
+  kafka:
+    image: apache/kafka:3.8.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
+    healthcheck:
+      test: ["CMD-SHELL","/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+  auth-service:
+    build: {context: ., dockerfile: auth-service/Dockerfile}
+    environment:
+      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-at-least-32-characters}
+      DB_URL: jdbc:h2:file:/data/auth;DB_CLOSE_ON_EXIT=FALSE
+    volumes: [auth-data:/data]
+  crop-service:
+    build: {context: ., dockerfile: crop-service/Dockerfile}
+    environment:
+      DB_URL: jdbc:h2:file:/data/crop;DB_CLOSE_ON_EXIT=FALSE
+    volumes: [crop-data:/data]
+  order-service:
+    build: {context: ., dockerfile: order-service/Dockerfile}
+    environment:
+      DB_URL: jdbc:h2:file:/data/orders;DB_CLOSE_ON_EXIT=FALSE
+      CROP_URL: http://crop-service:8082
+      KAFKA_BOOTSTRAP: kafka:9092
+    volumes: [order-data:/data]
+    depends_on:
+      kafka: {condition: service_healthy}
+      crop-service: {condition: service_started}
+  notification-service:
+    build: {context: ., dockerfile: notification-service/Dockerfile}
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+    depends_on:
+      kafka: {condition: service_healthy}
+  price-prediction-service:
+    build: {context: price-prediction-service}
+    ports: ["8000:8000"]
+  api-gateway:
+    build: {context: ., dockerfile: api-gateway/Dockerfile}
+    environment:
+      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-at-least-32-characters}
+      AUTH_URL: http://auth-service:8081
+      CROP_URL: http://crop-service:8082
+      ORDER_URL: http://order-service:8083
+      ML_URL: http://price-prediction-service:8000
+    ports: ["8080:8080"]
+    depends_on: [auth-service,crop-service,order-service,price-prediction-service]
+volumes:
+  auth-data:
+  crop-data:
+  order-data:
