@@ -1,0 +1,9 @@
+server:
+  port: 8080
+jwt:
+  secret: ${JWT_SECRET:local-dev-secret-change-me-at-least-32-characters}
+services:
+  auth: ${AUTH_URL:http://localhost:8081}
+  crop: ${CROP_URL:http://localhost:8082}
+  order: ${ORDER_URL:http://localhost:8083}
+  ml: ${ML_URL:http://localhost:8000}
